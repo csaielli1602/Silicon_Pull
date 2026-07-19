@@ -1,0 +1,770 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Czochralski Crystal-Pulling Simulator — Silicon</title>
+<style>
+  :root {
+    --page:        #0d0d0d;
+    --surface:     #1a1a19;
+    --ink:         #ffffff;
+    --ink-2:       #c3c2b7;
+    --muted:       #898781;
+    --grid:        #2c2c2a;
+    --baseline:    #383835;
+    --border:      rgba(255,255,255,0.10);
+    --series-1:    #3987e5;   /* R(t) line */
+    --good:        #0ca30c;
+    --warning:     #fab219;
+    --critical:    #d03b3b;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body {
+    background: var(--page);
+    color: var(--ink);
+    font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+    display: flex; flex-direction: column;
+    overflow: hidden;
+  }
+  header {
+    padding: 10px 18px;
+    border-bottom: 1px solid var(--border);
+    display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap;
+  }
+  header h1 { font-size: 16px; font-weight: 600; }
+  header .sub { color: var(--muted); font-size: 12.5px; }
+  main { flex: 1; display: flex; min-height: 0; }
+
+  /* ---- left: furnace view ---- */
+  #furnaceWrap { flex: 1; position: relative; min-width: 320px; }
+  #furnace { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  #endBanner {
+    position: absolute; left: 50%; top: 42%; transform: translate(-50%,-50%);
+    background: rgba(26,26,25,0.92); border: 1px solid var(--border);
+    border-radius: 10px; padding: 18px 26px; text-align: center; display: none;
+    box-shadow: 0 8px 30px rgba(0,0,0,0.5); max-width: 80%;
+  }
+  #endBanner .t { font-size: 15px; font-weight: 600; margin-bottom: 6px; }
+  #endBanner .d { color: var(--ink-2); font-size: 13px; }
+
+  /* ---- right: panel ---- */
+  #panel {
+    width: 360px; flex: none; overflow-y: auto;
+    background: var(--surface);
+    border-left: 1px solid var(--border);
+    padding: 14px 16px 24px;
+    display: flex; flex-direction: column; gap: 14px;
+  }
+  h2 { font-size: 11px; font-weight: 600; letter-spacing: 0.08em;
+       text-transform: uppercase; color: var(--muted); margin-bottom: 2px; }
+
+  /* stability chip — icon + label, never color alone */
+  #stability {
+    display: flex; align-items: center; gap: 8px;
+    border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px;
+    font-weight: 600; font-size: 13px;
+  }
+  #stability .dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+  #stability .icon { font-size: 13px; flex: none; }
+  #stability small { font-weight: 400; color: var(--ink-2); margin-left: auto;
+                     font-variant-numeric: tabular-nums; }
+
+  .readouts { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 14px; }
+  .ro { display: flex; justify-content: space-between; gap: 8px;
+        border-bottom: 1px dotted var(--grid); padding: 2px 0; }
+  .ro .k { color: var(--muted); font-size: 12px; }
+  .ro .v { font-variant-numeric: tabular-nums; font-size: 12.5px; color: var(--ink-2);
+           white-space: nowrap; }
+
+  #chartWrap { position: relative; }
+  #chart { width: 100%; height: 210px; display: block; border-radius: 6px; }
+  #tooltip {
+    position: absolute; pointer-events: none; display: none;
+    background: #262624; border: 1px solid var(--border); border-radius: 6px;
+    padding: 5px 9px; font-size: 12px; color: var(--ink-2); white-space: nowrap;
+    font-variant-numeric: tabular-nums; box-shadow: 0 4px 14px rgba(0,0,0,0.45);
+    z-index: 5;
+  }
+  #tooltip b { color: var(--ink); }
+
+  .ctl { display: flex; flex-direction: column; gap: 3px; }
+  .ctl .row { display: flex; justify-content: space-between; align-items: baseline; }
+  .ctl label { font-size: 13px; color: var(--ink-2); }
+  .ctl .val { font-variant-numeric: tabular-nums; font-size: 12.5px; color: var(--ink); }
+  input[type=range] { width: 100%; accent-color: var(--series-1); }
+  .check { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ink-2); }
+  .check input { accent-color: var(--series-1); }
+  .buttons { display: flex; gap: 8px; }
+  button {
+    flex: 1; padding: 7px 0; border-radius: 7px; border: 1px solid var(--border);
+    background: #262624; color: var(--ink); font: 600 13px system-ui, sans-serif;
+    cursor: pointer;
+  }
+  button:hover { background: #303030; }
+  .footnote { color: var(--muted); font-size: 11.5px; line-height: 1.5; }
+  .about { color: var(--ink-2); font-size: 12.5px; line-height: 1.5; }
+  .about p:not(:first-child) { margin-top: 6px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Czochralski Crystal-Pulling Simulator</h1>
+  <span class="sub">silicon &middot; axisymmetric toy model &middot; θ₀ = 11° (Voronkov angle)</span>
+</header>
+<main>
+  <div id="furnaceWrap">
+    <canvas id="furnace"></canvas>
+    <div id="endBanner"><div class="t"></div><div class="d"></div></div>
+  </div>
+
+  <div id="panel">
+    <div>
+      <h2>Diameter stability</h2>
+      <div id="stability">
+        <span class="dot"></span><span class="icon"></span><span class="txt"></span>
+        <small id="stabDetail"></small>
+      </div>
+    </div>
+
+    <div>
+      <h2>Crystal radius R(t)</h2>
+      <div id="chartWrap">
+        <canvas id="chart"></canvas>
+        <div id="tooltip"></div>
+      </div>
+    </div>
+
+    <div>
+      <h2>Live state</h2>
+      <div class="readouts">
+        <div class="ro"><span class="k">Sim time</span><span class="v" id="roTime">–</span></div>
+        <div class="ro"><span class="k">Radius R</span><span class="v" id="roR">–</span></div>
+        <div class="ro"><span class="k">Growth angle θ</span><span class="v" id="roTheta">–</span></div>
+        <div class="ro"><span class="k">θ − θ₀ (θ₀ = 11°)</span><span class="v" id="roDev">–</span></div>
+        <div class="ro"><span class="k">Ekman layer δ</span><span class="v" id="roEkman">–</span></div>
+        <div class="ro"><span class="k">Crystal length</span><span class="v" id="roLen">–</span></div>
+        <div class="ro"><span class="k">Melt level S</span><span class="v" id="roS">–</span></div>
+        <div class="ro"><span class="k">Melt drop</span><span class="v" id="roDS">–</span></div>
+        <div class="ro"><span class="k">Melt left</span><span class="v" id="roMelt">–</span></div>
+        <div class="ro"><span class="k">Growth rate</span><span class="v" id="roVg">–</span></div>
+      </div>
+    </div>
+
+    <div>
+      <h2>Process controls</h2>
+      <div style="display:flex; flex-direction:column; gap:10px; margin-top:4px;">
+        <div class="ctl">
+          <div class="row"><label for="sVp">Pull rate v_p</label><span class="val" id="vVp"></span></div>
+          <input type="range" id="sVp" min="20" max="90" step="0.5" value="50">
+        </div>
+        <div class="ctl">
+          <div class="row"><label for="sOc">Crystal rotation Ω_crystal</label><span class="val" id="vOc"></span></div>
+          <input type="range" id="sOc" min="0" max="30" step="0.5" value="15">
+        </div>
+        <div class="ctl">
+          <div class="row"><label for="sOcru">Crucible rotation Ω_crucible (counter)</label><span class="val" id="vOcru"></span></div>
+          <input type="range" id="sOcru" min="0" max="20" step="0.5" value="5">
+        </div>
+        <div class="ctl">
+          <div class="row"><label for="sDT">Melt superheat ΔT</label><span class="val" id="vDT"></span></div>
+          <input type="range" id="sDT" min="0" max="40" step="0.5" value="15">
+        </div>
+        <div class="ctl">
+          <div class="row"><label for="sSpeed">Sim speed</label><span class="val" id="vSpeed"></span></div>
+          <input type="range" id="sSpeed" min="0.05" max="2" step="0.05" value="0.5">
+        </div>
+        <label class="check"><input type="checkbox" id="cAuto" checked>
+          Automatic diameter control (feedback loop)</label>
+        <div class="buttons">
+          <button id="bPause">Pause</button>
+          <button id="bReset">Reset</button>
+        </div>
+      </div>
+    </div>
+
+    <div>
+      <h2>About this tool</h2>
+      <div class="about">
+        <p>This is a toy version of the <b>Czochralski process</b>
+        (&ldquo;cho-KRAL-ski&rdquo;) &mdash; how the industry grows the huge
+        single crystals of silicon that get sliced into wafers. A seed crystal
+        touches a crucible of molten silicon and is slowly pulled upward while
+        it spins; the melt freezes onto it and a <b>boule</b> (the cylindrical
+        ingot) grows.</p>
+        <p>Every chip starts life on a wafer cut from one of these boules, and
+        a boule is only usable if it grew as one even, steady cylinder. Keeping
+        the diameter on target &mdash; with nothing to adjust but pull speed,
+        rotation, and heat &mdash; is the whole game, and it&rsquo;s what a real
+        pulling rig&rsquo;s control loop does around the clock.</p>
+        <p><b>This is a simplified teaching model, not a real physical
+        simulation.</b> Two of its equations come from the literature, but the
+        crucial link between the sliders and the crystal&rsquo;s shape is a
+        hand-tuned stand-in. Real crystal-growth models compute heat flow and
+        melt currents with serious computing power, to production tolerances;
+        this one is built to teach the feel of the trade-offs in a few minutes.</p>
+        <p>Real process engineers spend entire careers on exactly these
+        trade-offs &mdash; just with far more physics, far more data, and far
+        less room for error.</p>
+      </div>
+    </div>
+
+    <div class="footnote">
+      Equations 1 (growth-angle relation), 2 (Ekman thickness) and 4 (melt-level
+      mass balance) follow Stockie et&nbsp;al., <i>Modelling InSb Czochralski
+      Growth</i> (PIMS IGTC report), with silicon material constants. The
+      thermal-to-angle coupling (eq.&nbsp;3) is a deliberate toy approximation —
+      see comments in the source and the README.
+    </div>
+  </div>
+</main>
+
+<script>
+"use strict";
+/* =====================================================================
+ * Czochralski crystal-pulling simulator — silicon
+ *
+ * Physics sources, per the project spec:
+ *   Eq. 1  dR/dt = (v_p - dh/dt) * tan(θ - θ0)
+ *          — meniscus/triple-point geometry, Stockie et al., "Modelling
+ *            InSb Czochralski Growth", PIMS IGTC report, eq. (1.22).
+ *            EXACT — materials-agnostic; only θ0 and densities change
+ *            for silicon. θ0 ≈ 11° (silicon equilibrium growth angle,
+ *            a.k.a. Voronkov angle) — fixed material constant.
+ *   Eq. 2  δ_Ekman = π * sqrt(ν / |Ω_crystal - Ω_crucible|)
+ *          — same source, section 1.8.2. EXACT formula, simplified use.
+ *            ν ≈ 2.9e-7 m²/s for LIQUID SILICON: molten Si behaves like
+ *            a low-viscosity liquid metal, unlike the InSb of the
+ *            original paper. The crucible slider is treated as
+ *            COUNTER-rotation (the usual CZ practice), so the relative
+ *            rotation rate is Ω_crystal + Ω_crucible.
+ *   Eq. 3  θ - θ0 = f(v_p, ΔT, δ_Ekman)
+ *          — TOY APPROXIMATION, NOT literature-exact. The real system
+ *            solves a Stefan free-boundary problem (source §1.2–1.6);
+ *            here the deviation is a tuned algebraic stand-in. See
+ *            thetaDeviation() for details and one deliberate sign
+ *            change relative to the spec's draft formula.
+ *   Eq. 4  melt-level drop for a hemispherical crucible
+ *          — same source, section 1.10, eq. (1.25). See dSdt() — the
+ *            mass balance requires the bracket as a DIVISOR
+ *            (reciprocal), not a multiplier; the multiplied form in the
+ *            spec transcription is dimensionally inconsistent (a 3 mm
+ *            seed would drain the melt ~5000× faster than the pull).
+ *
+ * Integration: explicit Euler at small dt in accelerated time.
+ * Units inside the sim: mm, hours, degrees (converted where noted).
+ * ===================================================================== */
+
+/* ---------------- material & geometry constants ---------------- */
+const MAT = {
+  THETA0_DEG: 11,      // silicon equilibrium (Voronkov) growth angle [deg] — fixed
+  NU: 2.9e-7,          // kinematic viscosity of liquid silicon [m²/s]
+  RHO_L: 2570,         // liquid Si density [kg/m³]
+  RHO_S: 2330,         // solid Si density [kg/m³] — Si expands on freezing
+};
+const GEO = {
+  R_C: 200,            // hemispherical crucible radius [mm]
+  R_TARGET: 75,        // target crystal radius [mm]
+  BAND_FRAC: 0.05,     // ±5% diameter-control target band
+  R_SEED: 4,           // seed rod radius [mm] (pre-grown, visual)
+  R_NECK: 3,           // Dash-neck radius [mm] — live growth starts here
+  PRE_LEN: 50,         // pre-grown seed+neck length [mm]
+};
+
+/* ---------------- eq. 3 tuning (toy model) ----------------
+ * Reference scales = the default slider values, so all three terms
+ * vanish there and the crystal sits at θ = θ0 (steady radius).
+ * Gains chosen to reproduce the qualitative CZ behaviours:
+ *   - slower crystal rotation → wider crystal; faster → narrower
+ *   - higher melt superheat  → narrower (edge melt-back)
+ *   - higher pull rate       → narrower (classic diameter-control
+ *     lever); very low pull  → flares / loses shape
+ */
+const TUNE = {
+  VP_REF: 50,          // reference pull rate [mm/hr] (default slider)
+  DT_REF: 15,          // reference superheat [K]
+  K_PULL: 1.5,         // [deg] gain on pull-rate term
+  K_THERM: 1.5,        // [deg] gain on superheat term
+  K_ROT: 1.5,          // [deg] gain on Ekman/rotation term
+  K_FB_SHOULDER: 200,  // [deg] feedback gain while growing the shoulder — stiff,
+                       //   so the cone completes in ~3 sim-hours with a short
+                       //   rounded tail (a soft gain leaves an hours-long
+                       //   asymptotic taper and the boule reads as one long cone)
+  K_FB_BODY: 6,        // [deg] feedback gain in the body — soft trim control, so
+                       //   slider perturbations visibly move the diameter
+  CLAMP_BODY_DEG: 5,   // clamp |θ - θ0| to ±5° in the body so no runaway shape
+  CLAMP_SHOULDER_DEG: 35, // during the scripted shoulder only: real shoulders are
+                       //   grown at ~30–40° cone half-angles; a 5° clamp would
+                       //   stretch the cone over ~850 mm and it reads as a sliver.
+                       //   Slider terms alone stay ≤ ~4°, so this only affects
+                       //   the shoulder-program feedback.
+};
+
+/* Eq. 2 — Ekman boundary-layer thickness [mm].
+ * δ = π sqrt(ν / |ΔΩ|); crucible counter-rotates, so ΔΩ = Ωc + Ωcru.
+ * Returns Infinity when nothing rotates. */
+function ekmanMM(omegaCrystalRPM, omegaCrucibleRPM) {
+  const relRadS = (omegaCrystalRPM + omegaCrucibleRPM) * 2 * Math.PI / 60;
+  if (relRadS < 1e-9) return Infinity;
+  return Math.PI * Math.sqrt(MAT.NU / relRadS) * 1000; // m → mm
+}
+const DELTA_REF = ekmanMM(15, 5); // δ at the default rotations (≈1.17 mm)
+
+/* Eq. 3 — TOY thermal-to-angle coupling. Returns θ - θ0 in degrees.
+ *
+ * Spec draft was:  +k_pull·(v_p/v_p_ref) − k_therm·ΔT/ΔT_ref − k_rot·(δ_ref/δ)
+ * DELIBERATE CHANGE: the pull term's sense is flipped to (1 − v_p/v_p_ref).
+ * As drafted, θ−θ0 increases monotonically with v_p, i.e. faster pull always
+ * WIDENS — which cannot reproduce the two required behaviours "higher pull
+ * rate narrows the crystal" and "very low pull rate risks flaring". With the
+ * flip (and each term written to vanish at its reference value) all listed
+ * qualitative behaviours hold. Everything else is as specified. */
+function thetaDeviation(p, R, deltaEkman, autoCtl, phase) {
+  const pull  = TUNE.K_PULL  * (1 - p.vp / TUNE.VP_REF);          // low pull flares, high pull narrows
+  const therm = TUNE.K_THERM * (1 - p.dT / TUNE.DT_REF);          // superheat melts back the edge → narrows
+  const rotRatio = isFinite(deltaEkman) ? DELTA_REF / deltaEkman : 0;
+  const rot   = TUNE.K_ROT   * (1 - rotRatio);                    // thinner Ekman layer → more convective heat → narrows
+  // Optional feedback standing in for the real diameter-control loop.
+  // Needed for the shoulder to grow at all: eq. 3 has no R-dependence, so
+  // the open-loop system is neutrally stable and a 3 mm seed would stay
+  // 3 mm forever at the equilibrium defaults. Untick the box to feel the
+  // raw open-loop physics once the body is established.
+  const kfb = phase === "shoulder" ? TUNE.K_FB_SHOULDER : TUNE.K_FB_BODY;
+  const fb = autoCtl ? kfb * (GEO.R_TARGET - R) / GEO.R_TARGET : 0;
+  const dev = pull + therm + rot + fb;
+  const clamp = phase === "shoulder" ? TUNE.CLAMP_SHOULDER_DEG : TUNE.CLAMP_BODY_DEG;
+  return Math.max(-clamp, Math.min(clamp, dev));
+}
+
+/* Eq. 4 — melt-level drop, hemispherical crucible (source §1.10, eq. 1.25).
+ * Mass balance  ρ_l·π(R_c²−S²)·dS/dt = −ρ_s·πR²·(v_p − dS/dt)  gives
+ *   dS/dt = v_p / [1 − (ρ_l/ρ_s)(R_c²−S²)/R²]        [mm/hr, negative]
+ * (bracket as a divisor — see header comment). Returns null when the
+ * denominator → 0, i.e. the crystal has effectively reached the crucible
+ * wall and the annular melt surface has vanished. */
+function dSdt(vp, R, S) {
+  const denom = 1 - (MAT.RHO_L / MAT.RHO_S) * (GEO.R_C * GEO.R_C - S * S) / (R * R);
+  if (denom > -0.05) return null;
+  return vp / denom;
+}
+
+/* Remaining melt volume [mm³] below surface height S (S ≤ 0) */
+function meltVolume(S) {
+  const Rc = GEO.R_C;
+  return Math.PI * (Rc * Rc * S - S * S * S / 3 + (2 / 3) * Rc * Rc * Rc);
+}
+
+/* ---------------- simulation state ---------------- */
+const params = { vp: 50, oc: 15, ocru: 5, dT: 15, speed: 0.5, autoCtl: true };
+let sim;
+
+function resetSim() {
+  sim = {
+    t: 0,                 // sim time [hr]
+    R: GEO.R_NECK,        // current crystal radius [mm]
+    S: 0,                 // melt surface height [mm], 0 → −R_C
+    L: GEO.PRE_LEN,       // crystal length incl. pre-grown seed+neck [mm]
+    theta0dev: 0,
+    delta: DELTA_REF,
+    dS: 0,
+    phase: "shoulder",    // shoulder → body (once R first reaches target)
+    done: false, doneMsg: "", doneDetail: "",
+    // (length, radius) history — the drawn boule profile. Pre-populated
+    // with a canonical seed rod + Dash neck as visual backstory; live
+    // growth appends from L = PRE_LEN upward.
+    hist: [
+      { l: 0,  r: GEO.R_SEED },
+      { l: 22, r: GEO.R_SEED },
+      { l: 30, r: GEO.R_NECK },
+      { l: GEO.PRE_LEN, r: GEO.R_NECK },
+    ],
+    chart: [{ t: 0, R: GEO.R_NECK }],   // R(t) samples for the strip chart
+    lastChartT: 0,
+    viewScale: 1.0,       // px per mm, smoothed
+  };
+  endBanner.style.display = "none";
+}
+
+function endSim(msg, detail) {
+  sim.done = true; sim.doneMsg = msg; sim.doneDetail = detail;
+  endBanner.querySelector(".t").textContent = msg;
+  endBanner.querySelector(".d").textContent = detail + " Press Reset to pull another crystal.";
+  endBanner.style.display = "block";
+}
+
+/* One explicit-Euler step, dt in sim-hours */
+function step(dt) {
+  const s = sim;
+  s.delta = ekmanMM(params.oc, params.ocru);                    // eq. 2
+  const dS = dSdt(params.vp, s.R, s.S);                         // eq. 4
+  if (dS === null) {
+    endSim("Crystal reached the crucible wall",
+      "The melt surface annulus has vanished — no free surface left to grow from.");
+    return;
+  }
+  s.dS = dS;
+  s.theta0dev = thetaDeviation(params, s.R, s.delta, params.autoCtl, s.phase); // eq. 3 (toy)
+  // Eq. 1 — the one exact, non-simplified relation. dh/dt ≡ dS/dt here.
+  const dRdt = (params.vp - dS) * Math.tan(s.theta0dev * Math.PI / 180);
+  const vGrow = params.vp - dS;   // growth rate relative to the melt surface
+
+  s.R += dRdt * dt;
+  s.S += dS * dt;
+  s.L += vGrow * dt;
+  s.t += dt;
+
+  // hand over from the stiff shoulder program to soft body trim control only
+  // once R is essentially at target, so the body grows visibly straight
+  if (s.phase === "shoulder" && s.R >= GEO.R_TARGET * 0.99) s.phase = "body";
+
+  // record the profile: the last point tracks the interface; once it moves
+  // 0.5 mm past the previous frozen point, freeze it and start a new one
+  // (keeps the array lean without dragging history along with the interface)
+  const last = s.hist[s.hist.length - 1];
+  const prev = s.hist[s.hist.length - 2];
+  last.l = s.L; last.r = s.R;
+  if (prev && last.l - prev.l > 0.5) s.hist.push({ l: s.L, r: s.R });
+
+  if (s.t - s.lastChartT >= 0.02) { s.chart.push({ t: s.t, R: s.R }); s.lastChartT = s.t; }
+
+  if (s.R < 1) {
+    endSim("Crystal necked off", "The radius collapsed to zero — the boule lost contact with the melt.");
+  } else if (s.S <= -GEO.R_C * 0.985 || meltVolume(s.S) <= 0) {
+    endSim("Melt exhausted", "The crucible is empty.");
+  } else if (s.R >= 0.95 * Math.sqrt(GEO.R_C * GEO.R_C - s.S * s.S)) {
+    endSim("Crystal reached the crucible wall",
+      "The remaining melt surface shrank to the boule edge.");
+  }
+}
+
+/* ---------------- main loop ---------------- */
+let paused = false, lastFrame = null;
+function frame(now) {
+  requestAnimationFrame(frame);
+  const dtReal = lastFrame === null ? 0.016 : Math.min(0.05, (now - lastFrame) / 1000);
+  lastFrame = now;
+  if (!paused && !sim.done) {
+    let remain = params.speed * dtReal;         // sim-hours to advance this frame
+    while (remain > 1e-9 && !sim.done) {
+      const dt = Math.min(0.005, remain);       // Euler substep ≤ 18 sim-seconds
+      step(dt);
+      remain -= dt;
+    }
+  }
+  drawFurnace();
+  drawChart();
+  updateReadouts();
+}
+
+/* =====================================================================
+ * Rendering
+ * ===================================================================== */
+const furnace = document.getElementById("furnace");
+const fctx = furnace.getContext("2d");
+const chartC = document.getElementById("chart");
+const cctx = chartC.getContext("2d");
+const endBanner = document.getElementById("endBanner");
+const tooltip = document.getElementById("tooltip");
+
+function fitCanvas(c) {
+  const dpr = window.devicePixelRatio || 1;
+  const w = c.clientWidth, h = c.clientHeight;
+  if (c.width !== Math.round(w * dpr) || c.height !== Math.round(h * dpr)) {
+    c.width = Math.round(w * dpr); c.height = Math.round(h * dpr);
+  }
+  c.getContext("2d").setTransform(dpr, 0, 0, dpr, 0, 0);
+  return { w, h };
+}
+
+function drawFurnace() {
+  const { w, h } = fitCanvas(furnace);
+  const s = sim;
+  fctx.clearRect(0, 0, w, h);
+
+  // auto-zoom: fit crucible + full boule + rod headroom, smoothed
+  const mmH = GEO.R_C + s.L + 90;
+  const mmW = 2 * GEO.R_C + 70;
+  const target = Math.min((h - 40) / mmH, (w - 40) / mmW, 1.8);
+  s.viewScale += (target - s.viewScale) * 0.08;
+  const k = s.viewScale;
+
+  const cx = w / 2;
+  const yRim = h - 20 - GEO.R_C * k;       // y of the S = 0 plane
+  const ySurf = yRim - s.S * k;            // melt surface (S ≤ 0 → lower)
+  const Rck = GEO.R_C * k;
+  const surfR = Math.sqrt(Math.max(0, GEO.R_C * GEO.R_C - s.S * s.S)) * k; // melt surface radius
+
+  // furnace glow behind the crucible
+  let g = fctx.createRadialGradient(cx, yRim + Rck * 0.4, 10, cx, yRim + Rck * 0.4, Rck * 1.8);
+  g.addColorStop(0, "rgba(255,120,30,0.16)");
+  g.addColorStop(1, "rgba(255,120,30,0)");
+  fctx.fillStyle = g;
+  fctx.fillRect(0, 0, w, h);
+
+  // melt: hemisphere interior clipped below the surface line
+  fctx.save();
+  fctx.beginPath();
+  fctx.arc(cx, yRim, Rck, 0, Math.PI);     // lower half-circle (y grows down)
+  fctx.closePath();
+  fctx.clip();
+  g = fctx.createLinearGradient(0, ySurf, 0, yRim + Rck);
+  g.addColorStop(0, "#ff9c45");
+  g.addColorStop(0.5, "#d95a12");
+  g.addColorStop(1, "#6e2703");
+  fctx.fillStyle = g;
+  fctx.fillRect(cx - Rck, ySurf, 2 * Rck, yRim + Rck - ySurf);
+  fctx.restore();
+
+  // melt free surface: bright line + subtle ellipse for the disc read
+  if (surfR > 1) {
+    fctx.strokeStyle = "rgba(255,205,140,0.9)";
+    fctx.lineWidth = 2;
+    fctx.beginPath();
+    fctx.ellipse(cx, ySurf, surfR, Math.min(9, surfR * 0.10), 0, 0, 2 * Math.PI);
+    fctx.stroke();
+    fctx.fillStyle = "rgba(255,170,80,0.25)";
+    fctx.fill();
+  }
+
+  // crucible wall (quartz)
+  fctx.strokeStyle = "#8f9aa5";
+  fctx.lineWidth = 4;
+  fctx.beginPath();
+  fctx.arc(cx, yRim, Rck + 2, -0.06, Math.PI + 0.06);
+  fctx.stroke();
+
+  // target-radius guides
+  fctx.strokeStyle = "rgba(255,255,255,0.12)";
+  fctx.lineWidth = 1;
+  fctx.setLineDash([4, 5]);
+  for (const sgn of [-1, 1]) {
+    fctx.beginPath();
+    fctx.moveTo(cx + sgn * GEO.R_TARGET * k, ySurf - 10);
+    fctx.lineTo(cx + sgn * GEO.R_TARGET * k, 24);
+    fctx.stroke();
+  }
+  fctx.setLineDash([]);
+
+  // ---- the boule: mirrored (length, radius) history, interface at ySurf ----
+  const yOf = l => ySurf - (s.L - l) * k;
+  fctx.beginPath();
+  fctx.moveTo(cx - s.hist[0].r * k, yOf(s.hist[0].l));
+  for (const p of s.hist) fctx.lineTo(cx - p.r * k, yOf(p.l));          // left side, top→interface
+  for (let i = s.hist.length - 1; i >= 0; i--) {
+    const p = s.hist[i];
+    fctx.lineTo(cx + p.r * k, yOf(p.l));                                // right side, interface→top
+  }
+  fctx.closePath();
+  const maxR = Math.max(GEO.R_TARGET, s.R) * k;
+  g = fctx.createLinearGradient(cx - maxR, 0, cx + maxR, 0);
+  g.addColorStop(0.00, "#4a525c");
+  g.addColorStop(0.30, "#aeb8c2");
+  g.addColorStop(0.45, "#dde4ea");   // specular band → reads as a revolved solid
+  g.addColorStop(0.62, "#98a2ad");
+  g.addColorStop(1.00, "#39404a");
+  fctx.fillStyle = g;
+  fctx.fill();
+  fctx.strokeStyle = "rgba(220,230,240,0.35)";
+  fctx.lineWidth = 1;
+  fctx.stroke();
+
+  // red-hot tint near the growth interface
+  fctx.save();
+  fctx.beginPath();
+  fctx.rect(cx - maxR - 4, ySurf - 26, 2 * maxR + 8, 26);
+  fctx.clip();
+  fctx.globalAlpha = 0.45;
+  g = fctx.createLinearGradient(0, ySurf - 26, 0, ySurf);
+  g.addColorStop(0, "rgba(255,120,40,0)");
+  g.addColorStop(1, "rgba(255,120,40,0.8)");
+  fctx.fillStyle = g;
+  fctx.beginPath();
+  fctx.moveTo(cx - s.hist[0].r * k, yOf(s.hist[0].l));
+  for (const p of s.hist) fctx.lineTo(cx - p.r * k, yOf(p.l));
+  for (let i = s.hist.length - 1; i >= 0; i--) fctx.lineTo(cx + s.hist[i].r * k, yOf(s.hist[i].l));
+  fctx.closePath();
+  fctx.fill();
+  fctx.restore();
+
+  // meniscus: the melt climbs the crystal edge at the triple point
+  fctx.strokeStyle = "rgba(255,215,150,0.95)";
+  fctx.lineWidth = 2;
+  for (const sgn of [-1, 1]) {
+    fctx.beginPath();
+    fctx.moveTo(cx + sgn * s.R * k, ySurf - 5);
+    fctx.quadraticCurveTo(cx + sgn * (s.R * k + 3), ySurf - 1, cx + sgn * (s.R * k + 14), ySurf);
+    fctx.stroke();
+  }
+
+  // pull rod above the seed
+  const yTop = yOf(0);
+  if (yTop > 0) {
+    fctx.fillStyle = "#555b63";
+    fctx.fillRect(cx - 2, 0, 4, yTop);
+    fctx.fillStyle = "#6a727b";
+    fctx.fillRect(cx - GEO.R_SEED * k - 2, yTop - 6, 2 * (GEO.R_SEED * k + 2), 7); // seed chuck
+  }
+
+  // annotations
+  fctx.fillStyle = "#898781";
+  fctx.font = "11px system-ui, sans-serif";
+  fctx.textAlign = "center";
+  fctx.fillText("crucible R = 200 mm", cx, Math.min(h - 6, yRim + Rck + 16));
+  fctx.textAlign = "right";
+  fctx.fillText("target R = 75 mm", cx - GEO.R_TARGET * k - 6, 34);
+}
+
+/* ---- strip chart: R(t), target band, hover tooltip ---- */
+const CH = { padL: 34, padR: 8, padT: 8, padB: 18 };
+let chartMap = null;
+
+function drawChart() {
+  const { w, h } = fitCanvas(chartC);
+  cctx.fillStyle = "#1f1f1e";
+  cctx.fillRect(0, 0, w, h);
+  const pts = sim.chart;
+  const tMax = Math.max(2, sim.t);
+  const rMax = 100;
+  const X = t => CH.padL + (t / tMax) * (w - CH.padL - CH.padR);
+  const Y = r => h - CH.padB - (r / rMax) * (h - CH.padT - CH.padB);
+  chartMap = { X, Y, tMax, w, h };
+
+  // gridlines + y labels
+  cctx.strokeStyle = "#2c2c2a";
+  cctx.fillStyle = "#898781";
+  cctx.font = "10px system-ui, sans-serif";
+  cctx.textAlign = "right";
+  cctx.lineWidth = 1;
+  for (let r = 0; r <= rMax; r += 25) {
+    cctx.beginPath(); cctx.moveTo(CH.padL, Y(r)); cctx.lineTo(w - CH.padR, Y(r)); cctx.stroke();
+    cctx.fillText(r, CH.padL - 5, Y(r) + 3);
+  }
+  cctx.textAlign = "center";
+  const tStep = tMax <= 4 ? 1 : tMax <= 12 ? 2 : tMax <= 30 ? 5 : 10;
+  for (let t = 0; t <= tMax; t += tStep) cctx.fillText(t + "h", X(t), h - 5);
+  cctx.textAlign = "left";
+  cctx.fillText("mm", CH.padL + 2, CH.padT + 8);
+
+  // target band (status "good" hue at low alpha, dashed edges)
+  const bLo = GEO.R_TARGET * (1 - GEO.BAND_FRAC), bHi = GEO.R_TARGET * (1 + GEO.BAND_FRAC);
+  cctx.fillStyle = "rgba(12,163,12,0.10)";
+  cctx.fillRect(CH.padL, Y(bHi), w - CH.padL - CH.padR, Y(bLo) - Y(bHi));
+  cctx.strokeStyle = "rgba(12,163,12,0.4)";
+  cctx.setLineDash([3, 4]);
+  for (const b of [bLo, bHi]) {
+    cctx.beginPath(); cctx.moveTo(CH.padL, Y(b)); cctx.lineTo(w - CH.padR, Y(b)); cctx.stroke();
+  }
+  cctx.setLineDash([]);
+
+  // R(t) line
+  cctx.strokeStyle = "#3987e5";
+  cctx.lineWidth = 2;
+  cctx.lineJoin = "round";
+  cctx.beginPath();
+  for (let i = 0; i < pts.length; i++) {
+    const x = X(pts[i].t), y = Y(pts[i].R);
+    i === 0 ? cctx.moveTo(x, y) : cctx.lineTo(x, y);
+  }
+  cctx.stroke();
+  // current point
+  const lastP = pts[pts.length - 1];
+  cctx.fillStyle = "#3987e5";
+  cctx.beginPath(); cctx.arc(X(lastP.t), Y(lastP.R), 3, 0, 2 * Math.PI); cctx.fill();
+
+  // hover crosshair
+  if (hoverT !== null && pts.length > 1) {
+    let lo = 0, hi = pts.length - 1;                 // nearest sample by time
+    while (hi - lo > 1) { const m = (lo + hi) >> 1; (pts[m].t < hoverT) ? lo = m : hi = m; }
+    const p = (hoverT - pts[lo].t < pts[hi].t - hoverT) ? pts[lo] : pts[hi];
+    cctx.strokeStyle = "rgba(255,255,255,0.25)";
+    cctx.beginPath(); cctx.moveTo(X(p.t), CH.padT); cctx.lineTo(X(p.t), h - CH.padB); cctx.stroke();
+    cctx.fillStyle = "#ffffff";
+    cctx.beginPath(); cctx.arc(X(p.t), Y(p.R), 3.5, 0, 2 * Math.PI); cctx.fill();
+    tooltip.style.display = "block";
+    tooltip.innerHTML = "t = " + p.t.toFixed(2) + " h &nbsp; R = <b>" + p.R.toFixed(1) + " mm</b>";
+    const tx = Math.min(X(p.t) + 10, w - tooltip.offsetWidth - 4);
+    tooltip.style.left = tx + "px";
+    tooltip.style.top = (Y(p.R) - 30) + "px";
+  } else {
+    tooltip.style.display = "none";
+  }
+}
+
+let hoverT = null;
+chartC.addEventListener("mousemove", e => {
+  if (!chartMap) return;
+  const x = e.offsetX;
+  hoverT = (x - CH.padL) / (chartMap.w - CH.padL - CH.padR) * chartMap.tMax;
+  if (hoverT < 0 || hoverT > sim.t) hoverT = null;
+});
+chartC.addEventListener("mouseleave", () => { hoverT = null; });
+
+/* ---- readouts & stability chip ---- */
+const $ = id => document.getElementById(id);
+const stabEl = $("stability");
+
+function updateReadouts() {
+  const s = sim;
+  $("roTime").textContent = s.t.toFixed(2) + " h";
+  $("roR").textContent = s.R.toFixed(1) + " mm (⌀" + (2 * s.R).toFixed(0) + ")";
+  $("roTheta").textContent = (MAT.THETA0_DEG + s.theta0dev).toFixed(2) + "°";
+  $("roDev").textContent = (s.theta0dev >= 0 ? "+" : "") + s.theta0dev.toFixed(2) + "°";
+  $("roEkman").textContent = isFinite(s.delta) ? s.delta.toFixed(2) + " mm" : "∞ (no rotation)";
+  $("roLen").textContent = s.L.toFixed(0) + " mm";
+  $("roS").textContent = s.S.toFixed(1) + " mm";
+  $("roDS").textContent = s.dS.toFixed(1) + " mm/h";
+  $("roMelt").textContent = (meltVolume(s.S) * MAT.RHO_L / 1e9).toFixed(1) + " kg";
+  $("roVg").textContent = (params.vp - s.dS).toFixed(1) + " mm/h";
+
+  // diameter stability — what the real control loop watches
+  const dev = Math.abs(s.R - GEO.R_TARGET) / GEO.R_TARGET;
+  let color, icon, txt;
+  if (s.done) {
+    color = "var(--critical)"; icon = "■"; txt = "Run ended — " + s.doneMsg.toLowerCase();
+  } else if (s.phase === "shoulder") {
+    color = "var(--series-1)"; icon = "◆"; txt = "Growing shoulder";
+  } else if (dev <= GEO.BAND_FRAC) {
+    color = "var(--good)"; icon = "✓"; txt = "In band";
+  } else if (dev <= 2 * GEO.BAND_FRAC) {
+    color = "var(--warning)"; icon = "▲"; txt = "Drifting";
+  } else {
+    color = "var(--critical)"; icon = "✕"; txt = "Out of band";
+  }
+  stabEl.querySelector(".dot").style.background = color;
+  stabEl.querySelector(".icon").textContent = icon;
+  stabEl.querySelector(".icon").style.color = color;
+  stabEl.querySelector(".txt").textContent = txt;
+  $("stabDetail").textContent = s.phase === "body" || s.done
+    ? "R " + s.R.toFixed(1) + " / " + GEO.R_TARGET + " ±" + (GEO.R_TARGET * GEO.BAND_FRAC).toFixed(1) + " mm"
+    : "target R = " + GEO.R_TARGET + " mm";
+}
+
+/* ---- controls ---- */
+function bindSlider(id, valId, key, fmt) {
+  const el = $(id), val = $(valId);
+  const apply = () => { params[key] = parseFloat(el.value); val.textContent = fmt(params[key]); };
+  el.addEventListener("input", apply);
+  apply();
+}
+bindSlider("sVp", "vVp", "vp", v => v.toFixed(0) + " mm/hr (" + (v / 60).toFixed(2) + " mm/min)");
+bindSlider("sOc", "vOc", "oc", v => v.toFixed(1) + " rpm");
+bindSlider("sOcru", "vOcru", "ocru", v => v.toFixed(1) + " rpm");
+bindSlider("sDT", "vDT", "dT", v => "+" + v.toFixed(1) + " K");
+bindSlider("sSpeed", "vSpeed", "speed", v => v.toFixed(2) + " sim-h / real-s");
+$("cAuto").addEventListener("change", e => { params.autoCtl = e.target.checked; });
+$("bPause").addEventListener("click", () => {
+  paused = !paused;
+  $("bPause").textContent = paused ? "Resume" : "Pause";
+});
+$("bReset").addEventListener("click", () => {
+  resetSim();
+  paused = false;
+  $("bPause").textContent = "Pause";
+});
+
+resetSim();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

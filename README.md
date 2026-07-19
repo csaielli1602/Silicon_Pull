@@ -1,68 +1,83 @@
 # Silicon Czochralski Crystal-Pulling Simulator
 
-An interactive, simplified simulator of a silicon boule being pulled from a
-crucible of molten silicon — the Czochralski ("cho-KRAL-ski") process.
+A single HTML file that lets you drive a simplified version of the
+Czochralski process — the method used to grow the single-crystal silicon
+boules that every chip wafer gets sliced from. Pull too fast, spin too hard,
+or push the heat up and the crystal narrows. Pull too slow and it flares.
+Turn off diameter control and watch it drift on its own.
 
-## What it demonstrates
+## How it actually works
 
-Nearly every chip begins as a wafer sliced from a single-crystal silicon ingot
-(a *boule*), and boules are grown by dipping a spinning seed crystal into
-molten silicon and pulling it slowly upward while the melt freezes onto it.
-The operator's whole job is to keep the crystal's diameter steady using only a
-few levers — pull speed, crystal and crucible rotation, and heater power.
-This tool lets you drive those levers yourself: grow the shoulder, hold the
-body inside the target diameter band, watch the melt level fall, and see what
-happens when the "automatic diameter control" loop is switched off.
+The whole simulator is `index.html` — no build step, no dependencies, just
+open it in a browser. A `step()` function integrates the crystal radius,
+melt level, and growth angle forward in time with explicit Euler steps, and
+a canvas renderer draws the furnace, crucible, and boule profile each frame.
 
-## Simplifications made
+Three relations come straight from Stockie et al.'s *Modelling InSb
+Czochralski Growth* (adapted with silicon constants), and they're exact, not
+tuned:
 
-This is a teaching toy, not a physical simulation. Real crystal-growth
-modeling solves coupled heat-flow and fluid problems with serious computing
-power; this tool deliberately does not:
+- The growth-angle equation, `dR/dt = (v_p − dh/dt) · tan(θ − θ0)`, ties the
+  crystal's radius change directly to how far the growth angle sits from
+  silicon's equilibrium angle (θ0 ≈ 11°, the Voronkov angle).
+- The Ekman boundary-layer thickness, `δ = π√(ν / |ΔΩ|)`, governs how fast
+  heat gets stirred away from the growing interface as the crystal and
+  crucible counter-rotate.
+- The melt-level mass balance for a hemispherical crucible tracks how far
+  the melt surface drops as silicon leaves the melt and freezes onto the
+  boule — once you fix a transcription error in the source spec, where the
+  bracket needs to be a divisor, not a multiplier. Multiplied, a 3 mm seed
+  drains the melt thousands of times faster than the pull rate, which is
+  obviously wrong.
 
-- Three relations are real and literature-based: the growth-angle relation
-  (how the diameter responds to the meniscus angle), the Ekman boundary-layer
-  thickness, and the melt-level mass balance for a hemispherical crucible.
-- The crucial link — how pull rate, superheat, and rotation set the growth
-  angle — is a **hand-tuned algebraic stand-in**. The real version is a
-  free-boundary heat-flow (Stefan) problem; here it's a few gains chosen to
-  reproduce the correct qualitative behaviors (faster pull narrows, more heat
-  narrows, faster rotation narrows).
-- No temperature field, melt convection, crystal defects, or dopants are
-  computed at all.
-- "Automatic diameter control" is a single feedback gain standing in for a
-  real control system (it's also what grows the shoulder — the toy physics
-  alone has no radius dependence).
-- The picture is a 2-D axisymmetric silhouette, stepped with simple explicit
-  Euler integration in accelerated time.
+What isn't real: the link between your sliders (pull rate, superheat,
+rotation) and the growth angle itself. In an actual furnace that's a Stefan
+free-boundary heat-flow problem — the crystal's shape falls out of coupled
+heat and fluid equations at the freezing front. Here it's three gain terms,
+each zeroed at the default slider values, picked so the qualitative behavior
+matches reality: faster pull narrows the crystal, more heat narrows it,
+faster rotation narrows it. There's also a feedback term standing in for a
+real diameter-control system — untick "Automatic diameter control" and the
+crystal drifts, because the toy physics alone has no mechanism to correct
+itself back to target.
+
+## Toy vs. real calibration
+
+A production CZ puller runs its diameter-control loop off real-time image
+processing of the meniscus, feeding a controller calibrated against
+thousands of hours of pull data for a specific furnace and charge size. The
+governing equations are non-linear, coupled to a full thermal model of the
+hot zone, and solved numerically every few seconds. This simulator collapses
+all of that into a handful of algebraic terms that move in the right
+direction — enough to feel the trade-offs between rotation, superheat, and
+pull speed in a couple of minutes, nowhere near enough to grow an actual
+crystal.
 
 ## How to run it
 
-Open `czochralski_sim.html` in any modern browser — just double-click it.
-No install, no build step, no server required; everything is one
-self-contained file.
+Open `index.html` in any modern browser — just double-click it. No install,
+no build step, no server required.
 
 ## File structure
 
-- `czochralski_sim.html` — the whole tool: page, styles, and simulation code
-  (with comments marking which equations are exact vs. toy).
+- `index.html` — the whole tool: page, styles, and simulation code, with
+  comments marking which equations are exact and which is the toy stand-in.
 - `README.md` — this file.
 
 ## Credits / basis
 
-Conceptually based on standard crystal-growth references; the exact relations
-follow Stockie et al., *Modelling InSb Czochralski Growth* (PIMS IGTC report),
-adapted with silicon material constants. No claim of authorship of the
-underlying science.
+Growth-angle, Ekman, and melt-balance equations follow Stockie et al.,
+*Modelling InSb Czochralski Growth* (PIMS IGTC report), adapted with silicon
+material constants. No claim of authorship over the underlying science.
 
 ## Things to try
 
-- Grow a full boule with the defaults: seed → neck → shoulder → straight body,
-  until the melt runs out.
-- Spin the crystal faster → it narrows. Turn up the superheat → it narrows.
-  Pull faster → it narrows; pull very slowly → it flares.
-- Once the body is established, untick *Automatic diameter control* and nudge
-  any slider — the diameter drifts freely and the stability chip goes amber,
-  then red.
-- Find the end states: exhaust the melt, hit the crucible wall, or neck the
-  crystal off to zero.
+- Grow a full boule with the defaults: seed → neck → shoulder → straight
+  body, until the melt runs out.
+- Spin the crystal faster and it narrows. Turn up the superheat and it
+  narrows again. Pull faster and it narrows; pull too slowly and it flares.
+- Once the body's established, untick automatic diameter control and nudge
+  a slider — the diameter drifts on its own, and the stability indicator
+  goes from amber to red.
+- Push it to an end state: drain the melt, hit the crucible wall, or neck
+  the crystal off to nothing.
